@@ -154,6 +154,7 @@ test('DOC-VIS-09 & DOC-VIS-10: Basic auth omits duplicate client_id and enforces
     const loginRes = mockRes();
     let capturedTokenAuth = '';
     let capturedTokenBody = '';
+    let expectedNonce = '';
     const deps: AuthBffDependencies = {
       store,
       cipher,
@@ -163,14 +164,13 @@ test('DOC-VIS-09 & DOC-VIS-10: Basic auth omits duplicate client_id and enforces
         const hdrs = (init?.headers ?? {}) as Record<string, string>;
         capturedTokenAuth = hdrs.authorization || '';
         capturedTokenBody = String(init?.body || '');
-        const tx = [...store.txs.values()][0];
         const now = Math.floor(Date.now() / 1000);
         const idToken = signEs256Jwt(
           {
             iss: 'https://admin-id.yesode.com',
             aud: 'yesode-docs-admin-bff',
             sub: 'unbound-sub',
-            nonce: tx?.nonce ?? '',
+            nonce: expectedNonce,
             realm: 'admin',
             amr: ['hwk'],
             exp: now + 300,
@@ -194,6 +194,7 @@ test('DOC-VIS-09 & DOC-VIS-10: Basic auth omits duplicate client_id and enforces
     const txCookie = setCookie.split(';')[0];
     const loc = new URL(String(loginRes.headers.get('location')));
     const state = loc.searchParams.get('state') || '';
+    expectedNonce = loc.searchParams.get('nonce') || '';
 
     // 2. Callback with unbound admin subject -> 403 admin_not_bound + no duplicate client_id
     const cbRes = mockRes();

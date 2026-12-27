@@ -125,7 +125,7 @@ export function MarkdownViewer({ doc, isAdminMode, onQuickVisibilityChange }: Ma
             }}
           >
             <div>
-              <strong style={{ display: 'block' }}>YESODE-PLANO-GERAL-DA-EMPRESA.pdf</strong>
+              <strong style={{ display: 'block' }}>{doc.title}</strong>
               <span style={{ fontSize: 13, color: 'var(--muted)' }}>
                 Documento servido pelo servidor com verificação de permissão em tempo real.
               </span>
