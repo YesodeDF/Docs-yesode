@@ -1,0 +1,39 @@
+{
+  "name": "yesode-docs",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "npm run compile:docs && vite --port 5178",
+    "compile:docs": "tsx scripts/compile-docs.ts",
+    "bundle:api": "tsx scripts/bundle-api.ts",
+    "build": "npm run compile:docs && tsc --noEmit && vite build && npm run bundle:api && npm run verify:isolation",
+    "verify:isolation": "tsx scripts/verify-bundle-isolation.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "tsx --test tests/unit/*.test.ts tests/integration/*.test.ts tests/security/*.test.ts",
+    "verify": "npm run build && npm run test",
+    "migrate": "tsx scripts/migrate.ts",
+    "preview": "vite preview --port 4178"
+  },
+  "dependencies": {
+    "@fontsource-variable/inter": "^5.2.5",
+    "@fontsource-variable/jetbrains-mono": "^5.2.5",
+    "@fontsource-variable/manrope": "^5.2.5",
+    "@neondatabase/serverless": "^1.0.0",
+    "lucide-react": "^0.563.0",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0",
+    "react-markdown": "^10.1.0",
+    "remark-gfm": "^4.0.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.0",
+    "@types/react": "^19.1.0",
+    "@types/react-dom": "^19.1.0",
+    "@vitejs/plugin-react": "^4.4.1",
+    "esbuild": "^0.25.4",
+    "tsx": "^4.19.4",
+    "typescript": "^5.8.3",
+    "vite": "^6.3.5"
+  }
+}
