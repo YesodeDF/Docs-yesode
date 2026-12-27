@@ -89,6 +89,21 @@ export interface UiMessages {
   cancel: string;
   confirmPublish: string;
   languageSelectorLabel: string;
+  home: string;
+  closeNav: string;
+  collapseSidebar: string;
+  expandSidebar: string;
+  readingProgressLabel: string;
+  readTimeMinutes: (mins: number) => string;
+  progressPercent: (pct: number) => string;
+  previousDoc: string;
+  nextDoc: string;
+  heroPillLabel: string;
+  heroPillCode: string;
+  copyLink: string;
+  linkCopied: string;
+  breadcrumbHome: string;
+  exploreSection: string;
 }
 
 export const UI_MESSAGES: Record<SupportedLocale, UiMessages> = {
@@ -183,6 +198,21 @@ export const UI_MESSAGES: Record<SupportedLocale, UiMessages> = {
     cancel: 'Cancelar',
     confirmPublish: 'Confirmar e publicar',
     languageSelectorLabel: 'Idioma da documentação',
+    home: 'Início',
+    closeNav: 'Fechar navegação',
+    collapseSidebar: 'Recolher menu lateral',
+    expandSidebar: 'Expandir menu lateral',
+    readingProgressLabel: 'Progresso de leitura',
+    readTimeMinutes: (mins) => `${mins} min de leitura`,
+    progressPercent: (pct) => `${pct}% lido`,
+    previousDoc: 'Anterior',
+    nextDoc: 'Próximo',
+    heroPillLabel: 'Manifesto de Engenharia:',
+    heroPillCode: 'engineering/manifesto',
+    copyLink: 'Copiar link do documento',
+    linkCopied: 'Link copiado',
+    breadcrumbHome: 'Docs',
+    exploreSection: 'Explorar seção',
   },
   en: {
     skipToContent: 'Skip to content',
@@ -275,6 +305,21 @@ export const UI_MESSAGES: Record<SupportedLocale, UiMessages> = {
     cancel: 'Cancel',
     confirmPublish: 'Confirm and publish',
     languageSelectorLabel: 'Documentation language',
+    home: 'Home',
+    closeNav: 'Close navigation',
+    collapseSidebar: 'Collapse sidebar',
+    expandSidebar: 'Expand sidebar',
+    readingProgressLabel: 'Reading progress',
+    readTimeMinutes: (mins) => `${mins} min read`,
+    progressPercent: (pct) => `${pct}% read`,
+    previousDoc: 'Previous',
+    nextDoc: 'Next',
+    heroPillLabel: 'Engineering Manifesto:',
+    heroPillCode: 'engineering/manifesto',
+    copyLink: 'Copy document link',
+    linkCopied: 'Link copied',
+    breadcrumbHome: 'Docs',
+    exploreSection: 'Explore section',
   },
   es: {
     skipToContent: 'Saltar al contenido',
@@ -367,5 +412,20 @@ export const UI_MESSAGES: Record<SupportedLocale, UiMessages> = {
     cancel: 'Cancelar',
     confirmPublish: 'Confirmar y publicar',
     languageSelectorLabel: 'Idioma de la documentación',
+    home: 'Inicio',
+    closeNav: 'Cerrar navegación',
+    collapseSidebar: 'Contraer menú lateral',
+    expandSidebar: 'Expandir menú lateral',
+    readingProgressLabel: 'Progreso de lectura',
+    readTimeMinutes: (mins) => `${mins} min de lectura`,
+    progressPercent: (pct) => `${pct}% leído`,
+    previousDoc: 'Anterior',
+    nextDoc: 'Siguiente',
+    heroPillLabel: 'Manifiesto de Ingeniería:',
+    heroPillCode: 'engineering/manifesto',
+    copyLink: 'Copiar enlace del documento',
+    linkCopied: 'Enlace copiado',
+    breadcrumbHome: 'Docs',
+    exploreSection: 'Explorar sección',
   },
 };
