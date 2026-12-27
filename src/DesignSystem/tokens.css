@@ -5,56 +5,93 @@
   --font-display: 'Manrope Variable', Manrope, 'Inter Variable', sans-serif;
   --font-mono: 'JetBrains Mono Variable', 'JetBrains Mono', ui-monospace, Consolas, monospace;
 
+  /* 60% — Base dominante (respiro e leitura) */
   --canvas: #FBF5F3;
   --surface: #FFFFFF;
+
+  /* 30% — Estrutura, navegação, bordas e tipografia */
+  --sidebar-bg: #F4ECE8;
   --sand: #F0E7E3;
+  --sand-hover: #E7DBD5;
   --ink: #000022;
   --ink-secondary: #2B2D42;
   --muted: #4A4E69;
   --border: #E2D6D0;
   --border-strong: #CFC0B8;
+  --card-art-stroke: #D2C3BB;
+  --card-art-muted: #E6DBD5;
+  --code-bg: #070A2B;
+  --code-header-bg: #0E123B;
+  --code-border: #1E2459;
+  --code-ink: #FBF5F3;
+  --code-muted: #B6B9CE;
 
+  /* 10% — Acento oficial Yesode */
   --accent: #E28413;
   --accent-hover: #C9730F;
   --accent-text: #AC5A00;
   --accent-bg: rgba(226, 132, 19, 0.14);
-  --accent-border: rgba(226, 132, 19, 0.45);
+  --accent-border: rgba(226, 132, 19, 0.48);
   --on-accent: #000022;
+  --progress-track: #EAE0DC;
+  --progress-fill: #E28413;
 
+  /* Estados semânticos harmonizados */
   --success: #15803D;
   --success-bg: rgba(21, 128, 61, 0.1);
   --danger: #B91C1C;
   --danger-bg: rgba(185, 28, 28, 0.1);
-  --info: #1D4ED8;
-  --info-bg: rgba(29, 78, 216, 0.08);
-  --shadow-md: 0 12px 32px rgba(0, 0, 34, 0.08);
-  --focus-ring: 0 0 0 2px #FBF5F3, 0 0 0 4px #000022;
+  --info: #2B2D42;
+  --info-bg: rgba(0, 0, 34, 0.06);
+
+  --shadow-sm: 0 1px 2px rgba(0, 0, 34, 0.04);
+  --shadow-md: 0 12px 32px rgba(0, 0, 34, 0.1);
+  --focus-ring: 0 0 0 2px #FBF5F3, 0 0 0 4px #E28413;
 }
 
 [data-theme='dark'] {
   color-scheme: dark;
+
+  /* 60% — Base dominante (Navy Yesode) */
   --canvas: #000022;
   --surface: #0A0D36;
+
+  /* 30% — Estrutura, navegação, bordas e tipografia */
+  --sidebar-bg: #070A2B;
   --sand: #13174A;
+  --sand-hover: #1B2163;
   --ink: #FBF5F3;
   --ink-secondary: #E2D6D0;
   --muted: #B6B9CE;
   --border: #23285E;
   --border-strong: #373E82;
+  --card-art-stroke: #2E3473;
+  --card-art-muted: #1B2054;
+  --code-bg: #050821;
+  --code-header-bg: #0C103A;
+  --code-border: #23285E;
+  --code-ink: #FBF5F3;
+  --code-muted: #B6B9CE;
 
+  /* 10% — Acento oficial Yesode */
   --accent: #E28413;
   --accent-hover: #F0972C;
   --accent-text: #F5A23B;
   --accent-bg: rgba(226, 132, 19, 0.18);
-  --accent-border: rgba(226, 132, 19, 0.5);
+  --accent-border: rgba(226, 132, 19, 0.55);
   --on-accent: #000022;
+  --progress-track: #13174A;
+  --progress-fill: #E28413;
 
+  /* Estados semânticos harmonizados */
   --success: #4ADE80;
   --success-bg: rgba(74, 222, 128, 0.14);
   --danger: #F87171;
   --danger-bg: rgba(248, 113, 113, 0.16);
-  --info: #93C5FD;
-  --info-bg: rgba(59, 130, 246, 0.18);
-  --shadow-md: 0 12px 36px rgba(0, 0, 0, 0.45);
+  --info: #E2D6D0;
+  --info-bg: rgba(251, 245, 243, 0.08);
+
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.25);
+  --shadow-md: 0 16px 40px rgba(0, 0, 0, 0.5);
   --focus-ring: 0 0 0 2px #000022, 0 0 0 4px #F5A23B;
 }

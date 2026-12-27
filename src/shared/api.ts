@@ -51,6 +51,7 @@ export interface DocumentResponse {
   kind: 'markdown' | 'pdf_asset';
   markdown: string;
   headings: TocHeading[];
+  locale?: SupportedLocale;
   visibility?: VisibilityLevel;
   visibilitySource?: string;
   sensitiveOps?: boolean;

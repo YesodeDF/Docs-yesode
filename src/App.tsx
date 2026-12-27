@@ -1,23 +1,35 @@
-import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import {
   BookOpen,
+  Building2,
+  Check,
+  ChevronDown,
+  Copy,
   Eye,
   FileText,
+  Home,
+  Layers,
   Lock,
   LogIn,
   LogOut,
   Menu,
   Moon,
+  PanelLeft,
+  PanelLeftClose,
+  Rocket,
   Search,
+  Server,
   Shield,
   Sun,
   X,
 } from 'lucide-react';
+import type { DocSectionId } from './AccessControl/Domain/models.ts';
 import type { ViewerRole } from './AccessControl/Domain/ViewerPrincipal.ts';
 import type { VisibilityLevel } from './AccessControl/Domain/VisibilityLevel.ts';
+import { HeroBackdropPattern, SectionArt } from './DesignSystem/SectionArt.tsx';
 import { useI18n } from './i18n/I18nContext.tsx';
 import { LOCALE_OPTIONS } from './i18n/types.ts';
-import { MarkdownViewer } from './Reader/MarkdownViewer.tsx';
+import { MarkdownViewer, type PagerLink } from './Reader/MarkdownViewer.tsx';
 import { SearchModal } from './Search/SearchModal.tsx';
 import {
   fetchDocument,
@@ -34,6 +46,21 @@ import {
 const VisibilityPanel = lazy(() =>
   import('./AdminGovernance/VisibilityPanel.tsx').then((m) => ({ default: m.VisibilityPanel }))
 );
+
+function SectionIcon({ id }: { id: DocSectionId }) {
+  switch (id) {
+    case 'onboarding':
+      return <Rocket size={15} />;
+    case 'engineering':
+      return <BookOpen size={15} />;
+    case 'company':
+      return <Building2 size={15} />;
+    case 'products':
+      return <Layers size={15} />;
+    case 'infrastructure':
+      return <Server size={15} />;
+  }
+}
 
 function readSlugFromPath(): string | null {
   const pathname = window.location.pathname;
@@ -70,8 +97,11 @@ export function App() {
   const [doc, setDoc] = useState<DocumentResponse | null>(null);
   const [notFound, setNotFound] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [collapsedSections, setCollapsedSections] = useState<Record<string, boolean>>({});
   const [searchOpen, setSearchOpen] = useState(false);
   const [loginModalOpen, setLoginModalOpen] = useState(false);
+  const [copiedPill, setCopiedPill] = useState(false);
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
@@ -170,6 +200,34 @@ export function App() {
     }
   }, [previewAs, locale, view, activeSlug, openDocument]);
 
+  const goHome = useCallback(() => {
+    setDrawerOpen(false);
+    setView('home');
+    setActiveSlug(null);
+    pushUrlForView('home', null);
+    window.scrollTo({ top: 0, behavior: 'auto' });
+  }, []);
+
+  const flatDocs = useMemo<PagerLink[]>(() => {
+    const list: PagerLink[] = [];
+    for (const sec of tree?.sections ?? []) {
+      for (const item of sec.items) {
+        list.push({ slug: item.slug, title: item.title });
+      }
+    }
+    return list;
+  }, [tree]);
+
+  const { prevDoc, nextDoc, activeSectionTitle } = useMemo(() => {
+    const idx = activeSlug ? flatDocs.findIndex((d) => d.slug === activeSlug) : -1;
+    const sec = doc ? (tree?.sections ?? []).find((s) => s.id === doc.section) : undefined;
+    return {
+      prevDoc: idx > 0 ? flatDocs[idx - 1] : null,
+      nextDoc: idx >= 0 && idx < flatDocs.length - 1 ? flatDocs[idx + 1] : null,
+      activeSectionTitle: sec?.title,
+    };
+  }, [activeSlug, flatDocs, doc, tree]);
+
   const isAdmin = session?.role === 'admin';
   const isAdminMode = isAdmin && (!previewAs || previewAs === 'admin');
 
@@ -184,31 +242,36 @@ export function App() {
     await openDocument(doc.slug, false);
   };
 
+  const handleCopyPill = async () => {
+    try {
+      await navigator.clipboard.writeText(`${window.location.origin}/doc/engineering/manifesto`);
+      setCopiedPill(true);
+      setTimeout(() => setCopiedPill(false), 1800);
+    } catch {
+      // Clipboard may be unavailable
+    }
+  };
+
+  const hasManifesto = flatDocs.some((d) => d.slug === 'engineering/manifesto');
+
   return (
     <div className="app-shell">
       <a className="skip-link" href="#main-content">
         {t.skipToContent}
       </a>
 
-      <header className="topbar">
-        <div className="topbar-left">
+      {/* Compact Mobile Topbar (< 1024px) */}
+      <header className="mobile-topbar">
+        <div className="mobile-topbar-left">
           <button
             type="button"
-            className="icon-btn mobile-only"
-            aria-label={t.openNav}
+            className="icon-btn icon-btn-ghost"
+            aria-label={drawerOpen ? t.closeNav : t.openNav}
             onClick={() => setDrawerOpen((v) => !v)}
           >
-            {drawerOpen ? <X size={18} /> : <Menu size={18} />}
+            {drawerOpen ? <X size={20} /> : <Menu size={20} />}
           </button>
-          <button
-            type="button"
-            className="brand-btn"
-            onClick={() => {
-              setView('home');
-              setActiveSlug(null);
-              pushUrlForView('home', null);
-            }}
-          >
+          <button type="button" className="brand-btn" onClick={goHome}>
             <span className="brand-mark">Y</span>
             <span>
               Yesode<span className="brand-dot">.</span> Docs
@@ -216,235 +279,388 @@ export function App() {
           </button>
         </div>
 
-        <div className="topbar-right">
-          <div className="lang-switcher" role="group" aria-label={t.languageSelectorLabel}>
-            {LOCALE_OPTIONS.map((opt) => (
-              <button
-                key={opt.code}
-                type="button"
-                className={`lang-btn ${locale === opt.code ? 'active' : ''}`}
-                aria-label={opt.ariaLabel}
-                aria-pressed={locale === opt.code}
-                onClick={() => setLocale(opt.code)}
-              >
-                {opt.label}
-              </button>
-            ))}
-          </div>
-
-          <button type="button" className="search-trigger" onClick={() => setSearchOpen(true)}>
-            <Search size={15} />
-            <span className="desktop-only">{t.searchButton}</span>
-            <kbd className="desktop-only">Ctrl K</kbd>
-          </button>
-
-          {isAdmin && (
-            <button
-              type="button"
-              className={`icon-btn ${view === 'admin' ? 'btn-accent' : ''}`}
-              onClick={() => {
-                setView('admin');
-                pushUrlForView('admin', null);
-              }}
-              title={t.visibilityTitle}
-            >
-              <Shield size={16} />
-              <span className="desktop-only">{t.visibilityButton}</span>
-            </button>
-          )}
-
-          <button
-            type="button"
-            className="icon-btn"
-            aria-label={t.toggleTheme}
-            onClick={() => setTheme((curr) => (curr === 'light' ? 'dark' : 'light'))}
-          >
-            {theme === 'light' ? <Moon size={16} /> : <Sun size={16} />}
-          </button>
-
-          {session?.authenticated ? (
-            <button
-              type="button"
-              className="icon-btn"
-              onClick={async () => {
-                await logout();
-                setPreviewAs(null);
-                setView('home');
-                setActiveSlug(null);
-                pushUrlForView('home', null);
-                await refreshData(null);
-              }}
-              title={`${t.logout} (${session.email})`}
-            >
-              <LogOut size={16} />
-              <span className="desktop-only">{session.role === 'admin' ? t.adminShort : t.logout}</span>
-            </button>
-          ) : (
-            <button type="button" className="icon-btn btn-accent" onClick={() => setLoginModalOpen(true)}>
-              <LogIn size={16} />
-              <span className="desktop-only">{t.login}</span>
-            </button>
-          )}
-        </div>
+        <button
+          type="button"
+          className="icon-btn icon-btn-ghost"
+          aria-label={t.searchDialogLabel}
+          onClick={() => setSearchOpen(true)}
+        >
+          <Search size={19} />
+        </button>
       </header>
 
-      {isAdmin && (
-        <div className="preview-banner">
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <Eye size={15} />
-            <span>
-              {t.previewModeLabel}{' '}
-              <strong>
-                {previewAs === 'anonymous'
-                  ? t.previewAnonymous
-                  : previewAs === 'member'
-                    ? t.previewMember
-                    : t.previewAdmin}
-              </strong>
-            </span>
-          </div>
-          <div style={{ display: 'flex', gap: 6 }}>
-            <button
-              type="button"
-              className={`icon-btn ${!previewAs ? 'btn-accent' : ''}`}
-              style={{ minHeight: 30, fontSize: 12 }}
-              onClick={() => setPreviewAs(null)}
-            >
-              {t.previewShortAdmin}
+      <div className={`workspace ${sidebarCollapsed ? 'sidebar-collapsed' : ''}`}>
+        {drawerOpen && (
+          <div
+            className="sidebar-backdrop"
+            aria-hidden="true"
+            onClick={() => setDrawerOpen(false)}
+          />
+        )}
+
+        {/* Fixed Full-Height Sidebar (Desktop) / Slide-over Drawer (Mobile) */}
+        <nav
+          className={`sidebar ${drawerOpen ? 'open' : ''}`}
+          aria-label={t.navAriaLabel}
+        >
+          <div className="sidebar-header">
+            <button type="button" className="brand-btn" onClick={goHome}>
+              <span className="brand-mark">Y</span>
+              <span className="brand-slash">/</span>
+              <span>
+                Docs<span className="brand-dot">.</span>
+              </span>
             </button>
+
             <button
               type="button"
-              className={`icon-btn ${previewAs === 'member' ? 'btn-accent' : ''}`}
-              style={{ minHeight: 30, fontSize: 12 }}
-              onClick={() => setPreviewAs('member')}
+              className="icon-btn icon-btn-ghost"
+              aria-label={drawerOpen ? t.closeNav : t.collapseSidebar}
+              onClick={() => {
+                if (drawerOpen) setDrawerOpen(false);
+                else setSidebarCollapsed(true);
+              }}
             >
-              {t.previewShortMember}
-            </button>
-            <button
-              type="button"
-              className={`icon-btn ${previewAs === 'anonymous' ? 'btn-accent' : ''}`}
-              style={{ minHeight: 30, fontSize: 12 }}
-              onClick={() => setPreviewAs('anonymous')}
-            >
-              {t.previewShortVisitor}
+              {drawerOpen ? <X size={18} /> : <PanelLeftClose size={17} />}
             </button>
           </div>
-        </div>
-      )}
 
-      <div className="workspace">
-        <nav className={`sidebar ${drawerOpen ? 'open' : ''}`} aria-label={t.navAriaLabel}>
-          {(tree?.sections ?? []).map((sec) => (
-            <div key={sec.id} className="sidebar-section">
-              <p className="sidebar-section-title">{sec.title}</p>
-              {sec.items.map((item) => (
-                <button
-                  key={item.slug}
-                  type="button"
-                  className={`nav-item ${view === 'doc' && activeSlug === item.slug ? 'active' : ''}`}
-                  onClick={() => void openDocument(item.slug)}
-                >
-                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                    {item.kind === 'pdf_asset' ? <FileText size={14} /> : <BookOpen size={14} />}
-                    {item.title}
-                  </span>
-                  {isAdminMode && item.visibility && item.visibility !== 'public' && (
-                    <Lock size={11} color="var(--muted)" />
-                  )}
-                </button>
-              ))}
-            </div>
-          ))}
-        </nav>
+          <div className="sidebar-search-wrap">
+            <button
+              type="button"
+              className="sidebar-search-btn"
+              onClick={() => {
+                setDrawerOpen(false);
+                setSearchOpen(true);
+              }}
+            >
+              <span className="sidebar-search-left">
+                <Search size={14} />
+                <span>{t.searchButton}</span>
+              </span>
+              <kbd>Ctrl K</kbd>
+            </button>
+          </div>
 
-        <main id="main-content" className="main-content">
-          {view === 'admin' && isAdmin ? (
-            <Suspense fallback={<p style={{ color: 'var(--muted)' }}>{t.loadingDoc}</p>}>
-              <VisibilityPanel
-                onChanged={() => void refreshData(previewAs)}
-                onOpenDoc={(slug) => void openDocument(slug)}
-              />
-            </Suspense>
-          ) : view === 'doc' ? (
-            notFound ? (
-              <div className="hero">
-                <h1>{t.notFoundTitle}</h1>
-                <p>{t.notFoundDescription}</p>
-                <button
-                  type="button"
-                  className="icon-btn btn-accent"
-                  onClick={() => {
-                    setView('home');
-                    setActiveSlug(null);
-                    pushUrlForView('home', null);
-                  }}
-                >
-                  {t.backHome}
-                </button>
-              </div>
-            ) : doc ? (
-              <MarkdownViewer
-                doc={doc}
-                isAdminMode={isAdminMode}
-                onQuickVisibilityChange={(to) => void handleQuickVisibility(to)}
-                onNavigateSlug={(slug) => void openDocument(slug)}
-              />
-            ) : (
-              <p style={{ color: 'var(--muted)' }}>{t.loadingDoc}</p>
-            )
-          ) : treeError ? (
-            <div className="hero">
-              <h1>{t.loadErrorTitle}</h1>
-              <p>{t.loadErrorDescription}</p>
+          <div className="sidebar-scroll">
+            <div className="sidebar-primary-nav">
               <button
                 type="button"
-                className="icon-btn btn-accent"
-                onClick={() => void refreshData(previewAs)}
+                className={`sidebar-primary-item ${view === 'home' ? 'active' : ''}`}
+                onClick={goHome}
               >
-                {t.retry}
+                <Home size={15} />
+                <span>{t.home}</span>
               </button>
-            </div>
-          ) : (
-            <>
-              <div className="hero">
-                <h1>{t.heroTitle}</h1>
-                <p>{t.heroDescription}</p>
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+              {(tree?.sections ?? []).map((sec) => {
+                const first = sec.items[0];
+                const isActive =
+                  view === 'doc' && doc?.section === sec.id;
+                return (
                   <button
+                    key={`top-${sec.id}`}
                     type="button"
-                    className="icon-btn btn-accent"
-                    onClick={() => void openDocument('engineering/manifesto')}
-                  >
-                    {t.readManifesto}
-                  </button>
-                  {!session?.authenticated && (
-                    <button type="button" className="icon-btn" onClick={() => setLoginModalOpen(true)}>
-                      <LogIn size={15} /> {t.signInWithIdentity}
-                    </button>
-                  )}
-                </div>
-              </div>
-
-              <div className="card-grid">
-                {(tree?.sections ?? []).map((sec) => (
-                  <button
-                    key={sec.id}
-                    type="button"
-                    className="doc-card"
+                    className={`sidebar-primary-item ${isActive ? 'active' : ''}`}
                     onClick={() => {
-                      const first = sec.items[0];
                       if (first) void openDocument(first.slug);
                     }}
                   >
-                    <span className="badge badge-internal">{t.documentCount(sec.items.length)}</span>
-                    <h3>{sec.title}</h3>
-                    <p>{sec.description}</p>
+                    <SectionIcon id={sec.id} />
+                    <span>{sec.title}</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            {(tree?.sections ?? []).map((sec) => {
+              const isCollapsed = Boolean(collapsedSections[sec.id]);
+              return (
+                <div key={sec.id} className="sidebar-section">
+                  <button
+                    type="button"
+                    className="sidebar-section-toggle"
+                    aria-expanded={!isCollapsed}
+                    onClick={() =>
+                      setCollapsedSections((prev) => ({
+                        ...prev,
+                        [sec.id]: !prev[sec.id],
+                      }))
+                    }
+                  >
+                    <span>{sec.title}</span>
+                    <ChevronDown
+                      size={13}
+                      style={{
+                        transform: isCollapsed ? 'rotate(-90deg)' : 'none',
+                        transition: 'transform 140ms ease',
+                      }}
+                    />
+                  </button>
+
+                  {!isCollapsed && (
+                    <div className="sidebar-section-items">
+                      {sec.items.map((item) => (
+                        <button
+                          key={item.slug}
+                          type="button"
+                          className={`nav-item ${view === 'doc' && activeSlug === item.slug ? 'active' : ''}`}
+                          onClick={() => void openDocument(item.slug)}
+                        >
+                          <span className="nav-item-label">
+                            {item.kind === 'pdf_asset' ? (
+                              <FileText size={13} style={{ flexShrink: 0 }} />
+                            ) : null}
+                            <span>{item.title}</span>
+                          </span>
+                          {isAdminMode && item.visibility && item.visibility !== 'public' && (
+                            <Lock size={11} color="var(--muted)" style={{ flexShrink: 0 }} />
+                          )}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+
+          <div className="sidebar-footer">
+            <div className="sidebar-footer-row">
+              <div className="lang-switcher" role="group" aria-label={t.languageSelectorLabel}>
+                {LOCALE_OPTIONS.map((opt) => (
+                  <button
+                    key={opt.code}
+                    type="button"
+                    className={`lang-btn ${locale === opt.code ? 'active' : ''}`}
+                    aria-label={opt.ariaLabel}
+                    aria-pressed={locale === opt.code}
+                    onClick={() => setLocale(opt.code)}
+                  >
+                    {opt.label}
                   </button>
                 ))}
               </div>
-            </>
+
+              <button
+                type="button"
+                className="icon-btn icon-btn-compact"
+                aria-label={t.toggleTheme}
+                onClick={() => setTheme((curr) => (curr === 'light' ? 'dark' : 'light'))}
+              >
+                {theme === 'light' ? <Moon size={15} /> : <Sun size={15} />}
+              </button>
+            </div>
+
+            <div className="sidebar-footer-row">
+              {isAdmin && (
+                <button
+                  type="button"
+                  className={`icon-btn icon-btn-compact ${view === 'admin' ? 'btn-accent' : ''}`}
+                  style={{ flex: 1 }}
+                  onClick={() => {
+                    setDrawerOpen(false);
+                    setView('admin');
+                    pushUrlForView('admin', null);
+                  }}
+                  title={t.visibilityTitle}
+                >
+                  <Shield size={14} />
+                  <span>{t.visibilityButton}</span>
+                </button>
+              )}
+
+              {session?.authenticated ? (
+                <button
+                  type="button"
+                  className="icon-btn icon-btn-compact"
+                  style={{ flex: isAdmin ? undefined : 1 }}
+                  onClick={async () => {
+                    await logout();
+                    setPreviewAs(null);
+                    goHome();
+                    await refreshData(null);
+                  }}
+                  title={`${t.logout} (${session.email})`}
+                >
+                  <LogOut size={14} />
+                  <span>{session.role === 'admin' ? t.adminShort : t.logout}</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="icon-btn icon-btn-compact btn-accent"
+                  style={{ flex: 1 }}
+                  onClick={() => {
+                    setDrawerOpen(false);
+                    setLoginModalOpen(true);
+                  }}
+                >
+                  <LogIn size={14} />
+                  <span>{t.login}</span>
+                </button>
+              )}
+            </div>
+          </div>
+        </nav>
+
+        {/* Main Region */}
+        <div className="main-shell">
+          <button
+            type="button"
+            className="icon-btn icon-btn-compact sidebar-expand-fab"
+            aria-label={t.expandSidebar}
+            onClick={() => setSidebarCollapsed(false)}
+          >
+            <PanelLeft size={16} />
+          </button>
+
+          {isAdmin && (
+            <div className="preview-banner">
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <Eye size={14} />
+                <span>
+                  {t.previewModeLabel}{' '}
+                  <strong>
+                    {previewAs === 'anonymous'
+                      ? t.previewAnonymous
+                      : previewAs === 'member'
+                        ? t.previewMember
+                        : t.previewAdmin}
+                  </strong>
+                </span>
+              </div>
+              <div style={{ display: 'flex', gap: 6 }}>
+                <button
+                  type="button"
+                  className={`icon-btn icon-btn-compact ${!previewAs ? 'btn-accent' : ''}`}
+                  onClick={() => setPreviewAs(null)}
+                >
+                  {t.previewShortAdmin}
+                </button>
+                <button
+                  type="button"
+                  className={`icon-btn icon-btn-compact ${previewAs === 'member' ? 'btn-accent' : ''}`}
+                  onClick={() => setPreviewAs('member')}
+                >
+                  {t.previewShortMember}
+                </button>
+                <button
+                  type="button"
+                  className={`icon-btn icon-btn-compact ${previewAs === 'anonymous' ? 'btn-accent' : ''}`}
+                  onClick={() => setPreviewAs('anonymous')}
+                >
+                  {t.previewShortVisitor}
+                </button>
+              </div>
+            </div>
           )}
-        </main>
+
+          <main id="main-content" className="main-content">
+            {view === 'admin' && isAdmin ? (
+              <Suspense fallback={<p style={{ color: 'var(--muted)' }}>{t.loadingDoc}</p>}>
+                <VisibilityPanel
+                  onChanged={() => void refreshData(previewAs)}
+                  onOpenDoc={(slug) => void openDocument(slug)}
+                />
+              </Suspense>
+            ) : view === 'doc' ? (
+              notFound ? (
+                <div className="hero">
+                  <h1>{t.notFoundTitle}</h1>
+                  <p>{t.notFoundDescription}</p>
+                  <button type="button" className="icon-btn btn-accent" onClick={goHome}>
+                    {t.backHome}
+                  </button>
+                </div>
+              ) : doc ? (
+                <MarkdownViewer
+                  doc={doc}
+                  sectionTitle={activeSectionTitle}
+                  isAdminMode={isAdminMode}
+                  onQuickVisibilityChange={(to) => void handleQuickVisibility(to)}
+                  onNavigateSlug={(slug) => void openDocument(slug)}
+                  onGoHome={goHome}
+                  prevDoc={prevDoc}
+                  nextDoc={nextDoc}
+                />
+              ) : (
+                <p style={{ color: 'var(--muted)' }}>{t.loadingDoc}</p>
+              )
+            ) : treeError ? (
+              <div className="hero">
+                <h1>{t.loadErrorTitle}</h1>
+                <p>{t.loadErrorDescription}</p>
+                <button
+                  type="button"
+                  className="icon-btn btn-accent"
+                  onClick={() => void refreshData(previewAs)}
+                >
+                  {t.retry}
+                </button>
+              </div>
+            ) : (
+              <>
+                <section className="home-hero">
+                  <HeroBackdropPattern />
+                  <div className="home-hero-inner">
+                    <h1>{t.heroTitle}</h1>
+                    <p>{t.heroDescription}</p>
+
+                    {hasManifesto && (
+                      <div className="hero-pill-wrap">
+                        <button
+                          type="button"
+                          className="hero-pill-link"
+                          onClick={() => void openDocument('engineering/manifesto')}
+                        >
+                          <span className="hero-pill-dot" aria-hidden="true" />
+                          <span>{t.heroPillLabel}</span>
+                          <code>{t.heroPillCode}</code>
+                        </button>
+                        <button
+                          type="button"
+                          className="hero-pill-copy"
+                          aria-label={copiedPill ? t.linkCopied : t.copyLink}
+                          title={copiedPill ? t.linkCopied : t.copyLink}
+                          onClick={() => void handleCopyPill()}
+                        >
+                          {copiedPill ? <Check size={13} /> : <Copy size={13} />}
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                </section>
+
+                <section className="bento-grid" aria-label={t.navAriaLabel}>
+                  {(tree?.sections ?? []).map((sec) => (
+                    <button
+                      key={sec.id}
+                      type="button"
+                      className="bento-card"
+                      onClick={() => {
+                        const first = sec.items[0];
+                        if (first) void openDocument(first.slug);
+                      }}
+                    >
+                      <div className="bento-card-header">
+                        <div className="bento-card-meta">
+                          <span className="badge badge-internal">
+                            {t.documentCount(sec.items.length)}
+                          </span>
+                        </div>
+                        <h3>{sec.title}</h3>
+                        <p>{sec.description}</p>
+                      </div>
+                      <div className="bento-art-wrap">
+                        <SectionArt sectionId={sec.id} />
+                      </div>
+                    </button>
+                  ))}
+                </section>
+              </>
+            )}
+          </main>
+        </div>
       </div>
 
       <SearchModal
@@ -463,7 +679,9 @@ export function App() {
           onClick={() => setLoginModalOpen(false)}
         >
           <div className="modal-card" style={{ maxWidth: 440 }} onClick={(e) => e.stopPropagation()}>
-            <h2 style={{ margin: '0 0 8px 0', fontFamily: 'var(--font-display)' }}>{t.loginTitle}</h2>
+            <h2 style={{ margin: '0 0 8px 0', fontFamily: 'var(--font-display)' }}>
+              {t.loginTitle}
+            </h2>
             <p style={{ fontSize: 13.5, color: 'var(--muted)', margin: '0 0 18px 0' }}>
               {t.loginSubtitle}
             </p>
