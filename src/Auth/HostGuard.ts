@@ -14,6 +14,10 @@ export function getAllowedHosts(): Set<string> {
       if (clean) hosts.add(clean);
     }
   }
+  const vercelHost = extractHostname(process.env.VERCEL_URL || '');
+  if (vercelHost) hosts.add(vercelHost);
+  const vercelProdHost = extractHostname(process.env.VERCEL_PROJECT_PRODUCTION_URL || '');
+  if (vercelProdHost) hosts.add(vercelProdHost);
   if (process.env.VERCEL_ENV !== 'production') {
     hosts.add('localhost');
     hosts.add('127.0.0.1');

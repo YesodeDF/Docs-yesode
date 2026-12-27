@@ -11,10 +11,12 @@ import {
 } from '../AccessControl/Application/useCases.ts';
 import type { IDocsCatalogPort, IVisibilityRepository } from '../AccessControl/Application/ports.ts';
 import { AccessPolicyError } from '../AccessControl/Domain/AccessPolicyEvaluator.ts';
+import { normalizeLocale } from '../AccessControl/Domain/models.ts';
 import { isPreviewRole, type ViewerRole } from '../AccessControl/Domain/ViewerPrincipal.ts';
 import { isVisibilityLevel } from '../AccessControl/Domain/VisibilityLevel.ts';
 import { PostgresVisibilityRepository } from '../AccessControl/Infrastructure/PostgresVisibilityRepository.ts';
 import { InMemoryVisibilityRepository } from '../AccessControl/Infrastructure/InMemoryVisibilityRepository.ts';
+import { ResilientVisibilityRepository } from '../AccessControl/Infrastructure/ResilientVisibilityRepository.ts';
 import {
   handleDocsCallback,
   handleDocsLogin,
@@ -37,14 +39,14 @@ export interface DocsApiDependencies {
 const fallbackRepo = new InMemoryVisibilityRepository();
 
 export function createDefaultVisibilityRepo(): IVisibilityRepository {
+  const isProd = process.env.VERCEL_ENV === 'production';
   const dbUrl = (process.env.DATABASE_URL || '').trim();
-  if (dbUrl) {
-    return new PostgresVisibilityRepository(dbUrl);
-  }
-  if (process.env.VERCEL_ENV === 'production') {
-    throw new Error('DATABASE_URL is required in production for visibility persistence.');
-  }
-  return fallbackRepo;
+  const primary = dbUrl ? new PostgresVisibilityRepository(dbUrl) : null;
+  return new ResilientVisibilityRepository({
+    primary,
+    fallback: fallbackRepo,
+    allowFallbackWrites: !isProd,
+  });
 }
 
 async function readJsonBody(req: IncomingMessage): Promise<Record<string, unknown>> {
@@ -121,9 +123,10 @@ export async function handleDocsRouter(
   try {
     const { viewer } = await resolveViewerPrincipal(req, deps.authDeps);
     const previewAs = parsePreviewRole(parsed.searchParams);
+    const locale = normalizeLocale(parsed.searchParams.get('lang'));
 
     if (action === 'tree' && req.method === 'GET') {
-      const data = await getVisibleTree(deps.catalog, deps.visibilityRepo, viewer, previewAs);
+      const data = await getVisibleTree(deps.catalog, deps.visibilityRepo, viewer, previewAs, locale);
       sendJson(res, 200, data);
       return;
     }
@@ -134,7 +137,7 @@ export async function handleDocsRouter(
         sendJson(res, 400, { error: 'missing_slug' });
         return;
       }
-      const doc = await getAuthorizedDocument(deps.catalog, deps.visibilityRepo, viewer, slug, previewAs);
+      const doc = await getAuthorizedDocument(deps.catalog, deps.visibilityRepo, viewer, slug, previewAs, locale);
       if (!doc) {
         sendJson(res, 404, { error: 'document_not_found' });
         return;
@@ -145,7 +148,7 @@ export async function handleDocsRouter(
 
     if (action === 'search' && req.method === 'GET') {
       const q = parsed.searchParams.get('q') || '';
-      const results = await searchAuthorizedDocuments(deps.catalog, deps.visibilityRepo, viewer, q, previewAs);
+      const results = await searchAuthorizedDocuments(deps.catalog, deps.visibilityRepo, viewer, q, previewAs, locale);
       sendJson(res, 200, { results });
       return;
     }
@@ -161,7 +164,8 @@ export async function handleDocsRouter(
         deps.visibilityRepo,
         viewer,
         'company/plano-geral-pdf',
-        previewAs
+        previewAs,
+        locale
       );
       if (!doc) {
         sendJson(res, 404, { error: 'asset_not_found' });
@@ -188,7 +192,7 @@ export async function handleDocsRouter(
     }
 
     if (action === 'admin-matrix' && req.method === 'GET') {
-      const data = await getAdminVisibilityMatrix(deps.catalog, deps.visibilityRepo, viewer);
+      const data = await getAdminVisibilityMatrix(deps.catalog, deps.visibilityRepo, viewer, locale);
       sendJson(res, 200, data);
       return;
     }

@@ -5,10 +5,30 @@ import {
   resolveEffectiveVisibility,
   AccessPolicyError,
 } from '../Domain/AccessPolicyEvaluator.ts';
-import { SECTION_DEFINITIONS, type DocSectionId } from '../Domain/models.ts';
+import {
+  SECTION_DEFINITIONS,
+  type CompiledDocument,
+  type DocSectionId,
+  type LocalizedDocContent,
+  type SupportedLocale,
+} from '../Domain/models.ts';
 import type { ViewerPrincipal, ViewerRole } from '../Domain/ViewerPrincipal.ts';
 import type { VisibilityLevel } from '../Domain/VisibilityLevel.ts';
 import type { IDocsCatalogPort, IVisibilityRepository } from './ports.ts';
+
+function pickLocalizedContent(doc: CompiledDocument, locale: SupportedLocale): LocalizedDocContent {
+  const localized = doc.locales?.[locale];
+  if (localized) return localized;
+  const fallbackPt = doc.locales?.['pt-BR'];
+  if (fallbackPt) return fallbackPt;
+  return {
+    title: doc.title,
+    summary: doc.summary,
+    markdown: doc.markdown,
+    searchText: doc.searchText,
+    headings: doc.headings,
+  };
+}
 
 export interface TreeItemDto {
   slug: string;
@@ -36,8 +56,9 @@ export async function getVisibleTree(
   catalog: IDocsCatalogPort,
   repo: IVisibilityRepository,
   viewer: ViewerPrincipal,
-  previewAs?: ViewerRole | null
-): Promise<{ role: ViewerRole; effectiveRole: ViewerRole; sections: TreeSectionDto[] }> {
+  previewAs?: ViewerRole | null,
+  locale: SupportedLocale = 'pt-BR'
+): Promise<{ role: ViewerRole; effectiveRole: ViewerRole; locale: SupportedLocale; sections: TreeSectionDto[] }> {
   const [docOverrides, sectionOverrides] = await Promise.all([
     repo.getDocumentOverrides(),
     repo.getSectionOverrides(),
@@ -51,14 +72,15 @@ export async function getVisibleTree(
       continue;
     }
     const { visibility } = resolveEffectiveVisibility(doc, docOverrides, sectionOverrides);
+    const loc = pickLocalizedContent(doc, locale);
     const list = bySection.get(doc.section) ?? [];
     list.push({
       slug: doc.slug,
       id: doc.id,
-      title: doc.title,
+      title: loc.title,
       section: doc.section,
       order: doc.order,
-      summary: doc.summary,
+      summary: loc.summary,
       status: doc.status,
       kind: doc.kind,
       tags: doc.tags,
@@ -73,15 +95,15 @@ export async function getVisibleTree(
     if (items.length > 0) {
       sections.push({
         id: sec.id,
-        title: sec.title,
-        description: sec.description,
+        title: sec.titles?.[locale] ?? sec.title,
+        description: sec.descriptions?.[locale] ?? sec.description,
         order: sec.order,
         items,
       });
     }
   }
 
-  return { role: viewer.role, effectiveRole, sections };
+  return { role: viewer.role, effectiveRole, locale, sections };
 }
 
 export async function getAuthorizedDocument(
@@ -89,7 +111,8 @@ export async function getAuthorizedDocument(
   repo: IVisibilityRepository,
   viewer: ViewerPrincipal,
   slug: string,
-  previewAs?: ViewerRole | null
+  previewAs?: ViewerRole | null,
+  locale: SupportedLocale = 'pt-BR'
 ) {
   const doc = catalog.getBySlug(slug);
   if (!doc) return null;
@@ -106,20 +129,22 @@ export async function getAuthorizedDocument(
   const effective = resolveEffectiveVisibility(doc, docOverrides, sectionOverrides);
   const effectiveRole = resolveEffectiveRole(viewer, previewAs);
   const showMeta = viewer.role === 'admin' && effectiveRole === 'admin';
+  const loc = pickLocalizedContent(doc, locale);
 
   return {
     slug: doc.slug,
     id: doc.id,
-    title: doc.title,
+    title: loc.title,
     section: doc.section,
-    summary: doc.summary,
+    summary: loc.summary,
     owner: doc.owner,
     status: doc.status,
     lastValidatedUtc: doc.lastValidatedUtc,
     tags: doc.tags,
     kind: doc.kind,
-    markdown: doc.markdown,
-    headings: doc.headings,
+    markdown: loc.markdown,
+    headings: loc.headings,
+    locale,
     ...(showMeta
       ? {
           visibility: effective.visibility,
@@ -135,7 +160,8 @@ export async function searchAuthorizedDocuments(
   repo: IVisibilityRepository,
   viewer: ViewerPrincipal,
   rawQuery: string,
-  previewAs?: ViewerRole | null
+  previewAs?: ViewerRole | null,
+  locale: SupportedLocale = 'pt-BR'
 ) {
   const query = rawQuery.trim().toLowerCase();
   if (query.length < 2) return [];
@@ -150,7 +176,8 @@ export async function searchAuthorizedDocuments(
     if (!canViewerReadDocument(viewer, doc, docOverrides, sectionOverrides, previewAs)) {
       continue;
     }
-    const hay = doc.searchText;
+    const loc = pickLocalizedContent(doc, locale);
+    const hay = loc.searchText;
     const idx = hay.indexOf(query);
     if (idx === -1) continue;
 
@@ -159,9 +186,9 @@ export async function searchAuthorizedDocuments(
     const snippet = hay.slice(start, end).replace(/\s+/g, ' ').trim();
     results.push({
       slug: doc.slug,
-      title: doc.title,
+      title: loc.title,
       section: doc.section,
-      summary: doc.summary,
+      summary: loc.summary,
       kind: doc.kind,
       snippet: `${start > 0 ? '…' : ''}${snippet}${end < hay.length ? '…' : ''}`,
     });
@@ -239,7 +266,8 @@ export async function updateVisibility(
 export async function getAdminVisibilityMatrix(
   catalog: IDocsCatalogPort,
   repo: IVisibilityRepository,
-  viewer: ViewerPrincipal
+  viewer: ViewerPrincipal,
+  locale: SupportedLocale = 'pt-BR'
 ) {
   if (!viewer.authenticated || viewer.role !== 'admin') {
     throw new AccessPolicyError('admin_passkey_required', 'Admin session required.', 403);
@@ -256,7 +284,7 @@ export async function getAdminVisibilityMatrix(
       const docs = catalog.getAllDocuments().filter((d) => d.section === sec.id);
       return {
         id: sec.id,
-        title: sec.title,
+        title: sec.titles?.[locale] ?? sec.title,
         defaultVisibility: sec.defaultVisibility,
         effectiveVisibility: secOverride?.visibility ?? sec.defaultVisibility,
         hasOverride: Boolean(secOverride),
@@ -270,9 +298,10 @@ export async function getAdminVisibilityMatrix(
     .map((doc) => {
       const effective = resolveEffectiveVisibility(doc, docOverrides, sectionOverrides);
       const override = docOverrides.get(doc.slug);
+      const loc = pickLocalizedContent(doc, locale);
       return {
         slug: doc.slug,
-        title: doc.title,
+        title: loc.title,
         section: doc.section,
         kind: doc.kind,
         status: doc.status,

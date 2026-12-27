@@ -1,0 +1,35 @@
+# ==============================================================================
+# Yesode — ~/.ssh/config template (no secrets or private keys)
+# Copy to ~/.ssh/config on Windows (%USERPROFILE%\.ssh\config), Linux, or macOS.
+# Replace the placeholders with the actual values for your operator and device.
+# ==============================================================================
+
+# 1. Main Production VPS (OCI ARM64 via Cloudflare Access + Tunnel)
+Host yesode-prod
+    HostName ssh-identity.yesode.com
+    User <OPERATOR>                      # e.g., filipe or davi
+    IdentityFile ~/.ssh/<PERSONAL_KEY>   # e.g., ~/.ssh/yesode-identity-notebook
+    IdentitiesOnly yes
+    ProxyCommand cloudflared access ssh --hostname %h
+    ServerAliveInterval 30
+    ServerAliveCountMax 3
+
+# 2. Dedicated Release Agent VPS (OCI x86_64 via active OCI Bastion tunnel)
+# Requires an active Bastion session in another terminal forwarding 127.0.0.1:2222 -> 10.20.1.85:22
+Host yesode-release
+    HostName 127.0.0.1
+    Port 2222
+    User ubuntu
+    IdentityFile ~/.ssh/<RELEASE_AGENT_KEY> # e.g., ~/.ssh/yesode-release-agent
+    IdentitiesOnly yes
+    ServerAliveInterval 30
+
+# 3. Local Build and Contingency VM (Hyper-V x86_64 on LAN)
+# Update HostName with the current IPv4 obtained via Get-VMNetworkAdapter or vmconnect.exe
+Host yesode-ci
+    HostName <CURRENT_VM_IP>             # e.g., 192.168.15.19
+    User <OPERATOR>                      # e.g., filipe
+    IdentityFile ~/.ssh/<CI_LOCAL_KEY>   # e.g., ~/.ssh/yesode-ci-local
+    IdentitiesOnly yes
+    ServerAliveInterval 30
+    ServerAliveCountMax 3

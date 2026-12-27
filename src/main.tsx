@@ -5,10 +5,13 @@ import '@fontsource-variable/manrope';
 import '@fontsource-variable/jetbrains-mono';
 import './DesignSystem/tokens.css';
 import './DesignSystem/styles.css';
+import { I18nProvider } from './i18n/I18nContext.tsx';
 import { App } from './App.tsx';
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <App />
+    <I18nProvider>
+      <App />
+    </I18nProvider>
   </StrictMode>
 );

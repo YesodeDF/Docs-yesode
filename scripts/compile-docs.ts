@@ -1,6 +1,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import type { CompiledDocument, DocSectionId, TocHeading } from '../src/AccessControl/Domain/models.ts';
+import type {
+  CompiledDocument,
+  DocSectionId,
+  LocalizedDocContent,
+  SupportedLocale,
+  TocHeading,
+} from '../src/AccessControl/Domain/models.ts';
 import { isVisibilityLevel, type VisibilityLevel } from '../src/AccessControl/Domain/VisibilityLevel.ts';
 
 const ROOT = process.cwd();
@@ -18,10 +24,13 @@ const SECRET_PATTERNS: RegExp[] = [
   /AKIA[0-9A-Z]{16}/,
 ];
 
-function walkFiles(dir: string): string[] {
+function walkFiles(dir: string, skipTopDirs?: Set<string>): string[] {
   if (!fs.existsSync(dir)) return [];
   const results: string[] = [];
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    if (entry.isDirectory() && skipTopDirs?.has(entry.name)) {
+      continue;
+    }
     const full = path.join(dir, entry.name);
     if (entry.isDirectory()) {
       results.push(...walkFiles(full));
@@ -51,7 +60,7 @@ function parseFrontmatter(raw: string): { meta: Record<string, unknown>; body: s
     const colon = trimmed.indexOf(':');
     if (colon <= 0) continue;
     const key = trimmed.slice(0, colon).trim();
-    let val = trimmed.slice(colon + 1).trim();
+    const val = trimmed.slice(colon + 1).trim();
     if (val.startsWith('[') && val.endsWith(']')) {
       meta[key] = val
         .slice(1, -1)
@@ -119,7 +128,7 @@ function inferDefaultsFromPath(relPosix: string): {
     return {
       section: 'onboarding',
       slug: relPosix.replace(/\.md$/i, ''),
-      defaultVisibility: 'internal',
+      defaultVisibility: 'public',
       sensitiveOps: false,
       order: 20,
     };
@@ -137,7 +146,7 @@ function inferDefaultsFromPath(relPosix: string): {
     return {
       section: 'company',
       slug: relPosix.replace(/\.md$/i, ''),
-      defaultVisibility: 'internal',
+      defaultVisibility: 'public',
       sensitiveOps: false,
       order: 10,
     };
@@ -146,12 +155,13 @@ function inferDefaultsFromPath(relPosix: string): {
     return {
       section: 'products',
       slug: relPosix.replace(/\.md$/i, ''),
-      defaultVisibility: 'internal',
+      defaultVisibility: 'public',
       sensitiveOps: false,
       order: relPosix.includes('identity') ? 10 : relPosix.includes('messaging') ? 20 : 30,
     };
   }
-  // All docs/yesode/** default to admin_only + sensitiveOps = true (fail-closed)
+  // Initial rollout: all docs default to public; admin can restrict any item/section after login.
+  // Keep sensitiveOps = true on docs/yesode/** as a governance reminder in the Admin panel.
   const clean = relPosix.replace(/^yesode\//, '').replace(/\.md$/i, '');
   let order = 50;
   if (clean === 'README') order = 1;
@@ -168,33 +178,64 @@ function inferDefaultsFromPath(relPosix: string): {
   return {
     section: 'infrastructure',
     slug: `infrastructure/${clean.replace(/^infrastructure\//, '')}`,
-    defaultVisibility: 'admin_only',
+    defaultVisibility: 'public',
     sensitiveOps: true,
     order,
   };
 }
 
+function buildLocalizedContent(
+  fullPath: string,
+  relPosix: string,
+  secretErrors: string[]
+): { meta: Record<string, unknown>; content: LocalizedDocContent } {
+  const raw = fs.readFileSync(fullPath, 'utf8');
+  for (const pat of SECRET_PATTERNS) {
+    if (pat.test(raw)) {
+      secretErrors.push(`${relPosix} matched forbidden secret pattern ${pat}`);
+    }
+  }
+
+  const isExampleTemplate = /\.example$/i.test(relPosix);
+  const { meta, body: rawBody } = isExampleTemplate
+    ? { meta: {}, body: `# Template: ${path.basename(relPosix)}\n\n\`\`\`ssh-config\n${raw.trim()}\n\`\`\`\n` }
+    : parseFrontmatter(raw);
+
+  const fallbackTitle = path.basename(relPosix).replace(/\.(md|example)$/i, '');
+  const extracted = extractTitleAndHeadings(rawBody, fallbackTitle);
+  const title = typeof meta.title === 'string' && meta.title ? meta.title : extracted.title;
+  const summary =
+    typeof meta.summary === 'string' && meta.summary
+      ? meta.summary
+      : rawBody
+          .replace(/^#.*$/gm, '')
+          .replace(/[`*_>#|]/g, '')
+          .trim()
+          .slice(0, 180);
+  const markdown = rawBody.trim();
+
+  return {
+    meta,
+    content: {
+      title,
+      summary,
+      markdown,
+      searchText: `${title}\n${summary}\n${markdown}`.toLowerCase(),
+      headings: extracted.headings,
+    },
+  };
+}
+
 function main(): void {
-  const files = walkFiles(DOCS_DIR);
+  const ptFiles = walkFiles(DOCS_DIR, new Set(['en', 'es']));
   const documents: CompiledDocument[] = [];
   const seenSlugs = new Set<string>();
   const secretErrors: string[] = [];
+  let enCount = 0;
+  let esCount = 0;
 
-  for (const fullPath of files) {
+  for (const fullPath of ptFiles) {
     const relPosix = path.relative(DOCS_DIR, fullPath).split(path.sep).join('/');
-    const raw = fs.readFileSync(fullPath, 'utf8');
-
-    for (const pat of SECRET_PATTERNS) {
-      if (pat.test(raw)) {
-        secretErrors.push(`${relPosix} matched forbidden secret pattern ${pat}`);
-      }
-    }
-
-    const isExampleTemplate = /\.example$/i.test(relPosix);
-    const { meta, body: rawBody } = isExampleTemplate
-      ? { meta: {}, body: `# Template: ${path.basename(relPosix)}\n\n\`\`\`ssh-config\n${raw.trim()}\n\`\`\`\n` }
-      : parseFrontmatter(raw);
-
     const defaults = inferDefaultsFromPath(relPosix);
     const slug = defaults.slug;
     if (seenSlugs.has(slug)) {
@@ -202,26 +243,37 @@ function main(): void {
     }
     seenSlugs.add(slug);
 
-    const fallbackTitle = path.basename(relPosix).replace(/\.(md|example)$/i, '');
-    const extracted = extractTitleAndHeadings(rawBody, fallbackTitle);
-    const title = typeof meta.title === 'string' && meta.title ? meta.title : extracted.title;
-    const defaultVisibility: VisibilityLevel = isVisibilityLevel(meta.defaultVisibility)
-      ? meta.defaultVisibility
-      : defaults.defaultVisibility;
+    const ptBuilt = buildLocalizedContent(fullPath, relPosix, secretErrors);
+    const meta = ptBuilt.meta;
+    const locales: Partial<Record<SupportedLocale, LocalizedDocContent>> = {
+      'pt-BR': ptBuilt.content,
+    };
+
+    const enPath = path.join(DOCS_DIR, 'en', relPosix);
+    if (fs.existsSync(enPath)) {
+      const enBuilt = buildLocalizedContent(enPath, `en/${relPosix}`, secretErrors);
+      locales.en = enBuilt.content;
+      enCount += 1;
+    }
+
+    const esPath = path.join(DOCS_DIR, 'es', relPosix);
+    if (fs.existsSync(esPath)) {
+      const esBuilt = buildLocalizedContent(esPath, `es/${relPosix}`, secretErrors);
+      locales.es = esBuilt.content;
+      esCount += 1;
+    }
+
+    // Initial launch policy: all compiled documents start public unless overridden via Admin DB.
+    const defaultVisibility: VisibilityLevel =
+      process.env.DOCS_STRICT_DEFAULT_VISIBILITY === 'true' && isVisibilityLevel(meta.defaultVisibility)
+        ? meta.defaultVisibility
+        : defaults.defaultVisibility;
     const sensitiveOps = typeof meta.sensitiveOps === 'boolean' ? meta.sensitiveOps : defaults.sensitiveOps;
-    const summary =
-      typeof meta.summary === 'string' && meta.summary
-        ? meta.summary
-        : rawBody
-            .replace(/^#.*$/gm, '')
-            .replace(/[`*_>#|]/g, '')
-            .trim()
-            .slice(0, 180);
 
     documents.push({
       slug,
       id: typeof meta.id === 'string' && meta.id ? meta.id : slug.replace(/\//g, '-'),
-      title,
+      title: ptBuilt.content.title,
       section: defaults.section,
       order: typeof meta.order === 'number' ? meta.order : defaults.order,
       defaultVisibility,
@@ -229,25 +281,33 @@ function main(): void {
       owner: typeof meta.owner === 'string' ? meta.owner : 'Filipe Nogueira',
       status: typeof meta.status === 'string' ? meta.status : 'Draft',
       lastValidatedUtc: typeof meta.lastValidatedUtc === 'string' ? meta.lastValidatedUtc : 'Pending',
-      summary,
+      summary: ptBuilt.content.summary,
       tags: Array.isArray(meta.tags) ? meta.tags.map(String) : [],
       sourcePath: `docs/${relPosix}`,
       kind: 'markdown',
-      markdown: rawBody.trim(),
-      searchText: `${title}\n${summary}\n${rawBody}`.toLowerCase(),
-      headings: extracted.headings,
+      markdown: ptBuilt.content.markdown,
+      searchText: ptBuilt.content.searchText,
+      headings: ptBuilt.content.headings,
+      locales,
     });
   }
 
-  // Register the private executive PDF asset if present
+  // Register the executive PDF asset if present
   if (fs.existsSync(PRIVATE_PDF_PATH)) {
+    const ptMd =
+      '# Plano Geral da Empresa (PDF Executivo)\n\nDocumento consolidado de 8 páginas com capa, visão executiva, Manifesto de Engenharia, diagrama de arquitetura do ecossistema, Master Plans de Identity & Messaging, infraestrutura, custos, SLO/RPO/RTO e roadmap.\n\nUse o botão acima para **visualizar ou baixar o PDF** conforme sua permissão de acesso.';
+    const enMd =
+      '# Company Master Plan (Executive PDF)\n\nConsolidated 8-page document featuring cover, executive vision, Engineering Manifesto, ecosystem architecture diagram, Identity & Messaging Master Plans, infrastructure, costs, SLO/RPO/RTO, and roadmap.\n\nUse the button above to **view or download the PDF** according to your access permission.';
+    const esMd =
+      '# Plan General de la Empresa (PDF Ejecutivo)\n\nDocumento consolidado de 8 páginas con portada, visión ejecutiva, Manifiesto de Ingeniería, diagrama de arquitectura del ecosistema, Master Plans de Identity & Messaging, infraestructura, costos, SLO/RPO/RTO y hoja de ruta.\n\nUsa el botón superior para **ver o descargar el PDF** según tu permiso de acceso.';
+
     documents.push({
       slug: 'company/plano-geral-pdf',
       id: 'plano-geral-pdf',
       title: 'Plano Geral da Empresa (PDF Executivo)',
       section: 'company',
       order: 20,
-      defaultVisibility: 'internal',
+      defaultVisibility: 'public',
       sensitiveOps: false,
       owner: 'Filipe Nogueira',
       status: 'Validated',
@@ -256,10 +316,32 @@ function main(): void {
       tags: ['pdf', 'executivo', 'empresa'],
       sourcePath: 'assets-private/YESODE-PLANO-GERAL-DA-EMPRESA.pdf',
       kind: 'pdf_asset',
-      markdown:
-        '# Plano Geral da Empresa (PDF Executivo)\n\nDocumento consolidado de 8 páginas com capa, visão executiva, Manifesto de Engenharia, diagrama de arquitetura do ecossistema, Master Plans de Identity & Messaging, infraestrutura, custos, SLO/RPO/RTO e roadmap.\n\nUse o botão acima para **visualizar ou baixar o PDF** conforme sua permissão de acesso.',
-      searchText: 'plano geral da empresa pdf executivo yesode manifesto arquitetura roadmap identidade messaging'.toLowerCase(),
+      markdown: ptMd,
+      searchText: 'plano geral da empresa pdf executivo yesode manifesto arquitetura roadmap identidade messaging',
       headings: [],
+      locales: {
+        'pt-BR': {
+          title: 'Plano Geral da Empresa (PDF Executivo)',
+          summary: 'Versão executiva em PDF (8 páginas) com capa, arquitetura do ecossistema, Manifesto, Master Plans e roadmap.',
+          markdown: ptMd,
+          searchText: 'plano geral da empresa pdf executivo yesode manifesto arquitetura roadmap identidade messaging',
+          headings: [],
+        },
+        en: {
+          title: 'Company Master Plan (Executive PDF)',
+          summary: '8-page executive PDF covering vision, ecosystem architecture, Manifesto, Master Plans, and roadmap.',
+          markdown: enMd,
+          searchText: 'company master plan executive pdf yesode manifesto architecture roadmap identity messaging',
+          headings: [],
+        },
+        es: {
+          title: 'Plan General de la Empresa (PDF Ejecutivo)',
+          summary: 'PDF ejecutivo de 8 páginas con visión, arquitectura del ecosistema, Manifiesto, Master Plans y hoja de ruta.',
+          markdown: esMd,
+          searchText: 'plan general de la empresa pdf ejecutivo yesode manifiesto arquitectura hoja de ruta identity messaging',
+          headings: [],
+        },
+      },
     });
   }
 
@@ -275,7 +357,9 @@ function main(): void {
 export const COMPILED_DOCS = ${JSON.stringify(documents)};
 `;
   fs.writeFileSync(OUT_FILE, moduleCode, 'utf8');
-  console.log(`[compile-docs] Compiled ${documents.length} document(s) into generated/docs/catalog.server.js (SEC-001 clean).`);
+  console.log(
+    `[compile-docs] Compiled ${documents.length} document(s) (EN: ${enCount}, ES: ${esCount}) into generated/docs/catalog.server.js (SEC-001 clean).`
+  );
 }
 
 main();
