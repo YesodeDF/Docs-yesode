@@ -1,6 +1,6 @@
 import type { ViewerRole } from '../AccessControl/Domain/ViewerPrincipal.ts';
 import type { VisibilityLevel } from '../AccessControl/Domain/VisibilityLevel.ts';
-import type { DocSectionId, TocHeading, VisibilityAuditRecord } from '../AccessControl/Domain/models.ts';
+import type { DocSectionId, SupportedLocale, TocHeading, VisibilityAuditRecord } from '../AccessControl/Domain/models.ts';
 
 export interface SessionInfo {
   authenticated: boolean;
@@ -91,8 +91,14 @@ export interface AdminMatrixResponse {
   }>;
 }
 
-function previewQuery(previewAs: ViewerRole | null): string {
-  return previewAs && previewAs !== 'admin' ? `&previewAs=${encodeURIComponent(previewAs)}` : '';
+function buildQuery(params: { previewAs?: ViewerRole | null; lang?: SupportedLocale; slug?: string; q?: string }): string {
+  const qs = new URLSearchParams();
+  if (params.slug) qs.set('slug', params.slug);
+  if (params.q !== undefined) qs.set('q', params.q);
+  if (params.lang) qs.set('lang', params.lang);
+  if (params.previewAs && params.previewAs !== 'admin') qs.set('previewAs', params.previewAs);
+  const str = qs.toString();
+  return str ? `?${str}` : '';
 }
 
 export async function fetchSession(): Promise<SessionInfo> {
@@ -101,15 +107,18 @@ export async function fetchSession(): Promise<SessionInfo> {
   return (await res.json()) as SessionInfo;
 }
 
-export async function fetchTree(previewAs: ViewerRole | null): Promise<TreeResponse> {
-  const q = previewAs && previewAs !== 'admin' ? `?previewAs=${encodeURIComponent(previewAs)}` : '';
-  const res = await fetch(`/api/docs/tree${q}`, { credentials: 'include' });
+export async function fetchTree(previewAs: ViewerRole | null, lang: SupportedLocale = 'pt-BR'): Promise<TreeResponse> {
+  const res = await fetch(`/api/docs/tree${buildQuery({ previewAs, lang })}`, { credentials: 'include' });
   if (!res.ok) throw new Error('tree_error');
   return (await res.json()) as TreeResponse;
 }
 
-export async function fetchDocument(slug: string, previewAs: ViewerRole | null): Promise<DocumentResponse | null> {
-  const res = await fetch(`/api/docs/page?slug=${encodeURIComponent(slug)}${previewQuery(previewAs)}`, {
+export async function fetchDocument(
+  slug: string,
+  previewAs: ViewerRole | null,
+  lang: SupportedLocale = 'pt-BR'
+): Promise<DocumentResponse | null> {
+  const res = await fetch(`/api/docs/page${buildQuery({ slug, previewAs, lang })}`, {
     credentials: 'include',
   });
   if (res.status === 404) return null;
@@ -117,8 +126,12 @@ export async function fetchDocument(slug: string, previewAs: ViewerRole | null):
   return (await res.json()) as DocumentResponse;
 }
 
-export async function searchDocs(query: string, previewAs: ViewerRole | null): Promise<SearchResultItem[]> {
-  const res = await fetch(`/api/docs/search?q=${encodeURIComponent(query)}${previewQuery(previewAs)}`, {
+export async function searchDocs(
+  query: string,
+  previewAs: ViewerRole | null,
+  lang: SupportedLocale = 'pt-BR'
+): Promise<SearchResultItem[]> {
+  const res = await fetch(`/api/docs/search${buildQuery({ q: query, previewAs, lang })}`, {
     credentials: 'include',
   });
   if (!res.ok) return [];
@@ -126,8 +139,8 @@ export async function searchDocs(query: string, previewAs: ViewerRole | null): P
   return data.results;
 }
 
-export async function fetchAdminMatrix(): Promise<AdminMatrixResponse> {
-  const res = await fetch('/api/docs/admin-matrix', { credentials: 'include' });
+export async function fetchAdminMatrix(lang: SupportedLocale = 'pt-BR'): Promise<AdminMatrixResponse> {
+  const res = await fetch(`/api/docs/admin-matrix${buildQuery({ lang })}`, { credentials: 'include' });
   if (!res.ok) throw new Error('admin_matrix_error');
   return (await res.json()) as AdminMatrixResponse;
 }

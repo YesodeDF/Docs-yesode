@@ -4,8 +4,10 @@ import { Readable } from 'node:stream';
 import test from 'node:test';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { InMemoryVisibilityRepository } from '../../src/AccessControl/Infrastructure/InMemoryVisibilityRepository.ts';
+import { ResilientVisibilityRepository } from '../../src/AccessControl/Infrastructure/ResilientVisibilityRepository.ts';
 import type { CompiledDocument } from '../../src/AccessControl/Domain/models.ts';
 import { handleDocsRouter } from '../../src/Api/docsApiHandlers.ts';
+import { getAllowedHosts } from '../../src/Auth/HostGuard.ts';
 import {
   handleDocsCallback,
   handleDocsLogin,
@@ -84,6 +86,29 @@ const TEST_DOCS: CompiledDocument[] = [
     markdown: '# Manifesto\nConteudo publico',
     searchText: 'manifesto conteudo publico',
     headings: [],
+    locales: {
+      'pt-BR': {
+        title: 'Manifesto',
+        summary: 'Principios publicos',
+        markdown: '# Manifesto\nConteudo publico',
+        searchText: 'manifesto conteudo publico',
+        headings: [],
+      },
+      en: {
+        title: 'Manifesto EN',
+        summary: 'Public principles',
+        markdown: '# Manifesto\nPublic content',
+        searchText: 'manifesto public content',
+        headings: [],
+      },
+      es: {
+        title: 'Manifiesto ES',
+        summary: 'Principios publicos',
+        markdown: '# Manifiesto\nContenido publico',
+        searchText: 'manifiesto contenido publico',
+        headings: [],
+      },
+    },
   },
   {
     slug: 'infrastructure/production-oci',
@@ -284,5 +309,105 @@ test('DOC-VIS-07 & DOC-VIS-08: visibility change records immutable audit log ato
   } finally {
     process.env.DOCS_ADMIN_BINDINGS_JSON = prevBind;
     process.env.VERCEL_ENV = prevEnv;
+  }
+});
+
+test('i18n: API returns localized tree, page, and search for pt-BR, en, and es without leaking metadata', async () => {
+  const repo = new InMemoryVisibilityRepository();
+  const authStore = new InMemoryOidcSessionStore();
+  const cipher = new TokenCipher('v1', crypto.randomBytes(32).toString('base64'));
+  const authDeps: AuthBffDependencies = { store: authStore, cipher };
+
+  const treeEn = mockRes();
+  await handleDocsRouter(mockReq('GET', '/api/docs/tree?lang=en'), treeEn.res, { catalog, visibilityRepo: repo, authDeps });
+  assert.equal(treeEn.res.statusCode, 200);
+  const enJson = treeEn.getJson();
+  assert.equal(enJson.locale, 'en');
+  assert.equal(enJson.sections[0].items[0].title, 'Manifesto EN');
+  assert.equal('visibility' in enJson.sections[0].items[0], false);
+  assert.equal('sensitiveOps' in enJson.sections[0].items[0], false);
+
+  const pageEs = mockRes();
+  await handleDocsRouter(
+    mockReq('GET', '/api/docs/page?slug=engineering/manifesto&lang=es'),
+    pageEs.res,
+    { catalog, visibilityRepo: repo, authDeps }
+  );
+  assert.equal(pageEs.res.statusCode, 200);
+  const esDoc = pageEs.getJson();
+  assert.equal(esDoc.title, 'Manifiesto ES');
+  assert.equal(esDoc.markdown.includes('Contenido publico'), true);
+  assert.equal('visibility' in esDoc, false);
+
+  const searchEn = mockRes();
+  await handleDocsRouter(
+    mockReq('GET', '/api/docs/search?q=public+content&lang=en'),
+    searchEn.res,
+    { catalog, visibilityRepo: repo, authDeps }
+  );
+  assert.equal(searchEn.res.statusCode, 200);
+  assert.equal(searchEn.getJson().results.length, 1);
+  assert.equal(searchEn.getJson().results[0].title, 'Manifesto EN');
+});
+
+test('ResilientVisibilityRepository degrades reads safely when DB fails and blocks prod writes without DB', async () => {
+  const failingPrimary = {
+    getDocumentOverrides: async () => {
+      throw new Error('relation "docs_portal.document_visibility" does not exist');
+    },
+    getSectionOverrides: async () => {
+      throw new Error('relation "docs_portal.section_visibility" does not exist');
+    },
+    upsertOverrideWithAudit: async () => {
+      throw new Error('db down');
+    },
+    listAuditLogs: async () => {
+      throw new Error('db down');
+    },
+  };
+
+  const repo = new ResilientVisibilityRepository({
+    primary: failingPrimary,
+    fallback: new InMemoryVisibilityRepository(),
+    allowFallbackWrites: false,
+  });
+
+  const docOv = await repo.getDocumentOverrides();
+  const secOv = await repo.getSectionOverrides();
+  assert.equal(docOv.size, 0);
+  assert.equal(secOv.size, 0);
+
+  await assert.rejects(
+    () =>
+      repo.upsertOverrideWithAudit({
+        targetType: 'document',
+        targetKey: 'engineering/manifesto',
+        fromVisibility: 'public',
+        toVisibility: 'admin_only',
+        sensitiveOpsAck: false,
+        reason: null,
+        actorIssuer: 'https://admin-id.yesode.com',
+        actorSub: 'admin-1',
+        actorEmail: 'filipe@yesode.com',
+        ipHash: null,
+        nowUtc: new Date().toISOString(),
+      }),
+    /unavailable/i
+  );
+});
+
+test('HostGuard allows Vercel deployment hostnames automatically', () => {
+  const prevVercelUrl = process.env.VERCEL_URL;
+  const prevProdUrl = process.env.VERCEL_PROJECT_PRODUCTION_URL;
+  process.env.VERCEL_URL = 'docs-yesode-preview.vercel.app';
+  process.env.VERCEL_PROJECT_PRODUCTION_URL = 'docs-yesode.vercel.app';
+  try {
+    const hosts = getAllowedHosts();
+    assert.equal(hosts.has('docs.yesode.com'), true);
+    assert.equal(hosts.has('docs-yesode-preview.vercel.app'), true);
+    assert.equal(hosts.has('docs-yesode.vercel.app'), true);
+  } finally {
+    process.env.VERCEL_URL = prevVercelUrl;
+    process.env.VERCEL_PROJECT_PRODUCTION_URL = prevProdUrl;
   }
 });

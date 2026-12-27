@@ -3,7 +3,7 @@ import path from 'node:path';
 
 const DIST_DIR = path.join(process.cwd(), 'dist');
 
-// DOC-VIS-12 / SEC-001: Strings exclusive to admin_only / private runbooks that MUST NEVER appear in dist/
+// DOC-VIS-12 / SEC-001: Strings exclusive to compiled markdown/private runbooks that MUST NEVER appear in dist/
 const FORBIDDEN_CLIENT_STRINGS = [
   'yesode-release-agent-01',
   '10.20.1.85',
@@ -13,6 +13,9 @@ const FORBIDDEN_CLIENT_STRINGS = [
   'YESODE-PLANO-GERAL-DA-EMPRESA.pdf',
   'yesode_identity_auth_admin',
   'yesode-ci-local-01',
+  'ADR-001 — Padrão Arquitetural',
+  'ADR-001 — Architectural Standard',
+  'ADR-001 — Estándar Arquitectónico',
 ];
 
 function walkFiles(dir: string): string[] {

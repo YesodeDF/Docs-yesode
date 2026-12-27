@@ -2,6 +2,7 @@ import { useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { Check, Copy, Download, ExternalLink, Lock, ShieldAlert } from 'lucide-react';
+import { useI18n } from '../i18n/I18nContext.tsx';
 import type { DocumentResponse } from '../shared/api.ts';
 import type { VisibilityLevel } from '../AccessControl/Domain/VisibilityLevel.ts';
 
@@ -14,7 +15,22 @@ function slugify(text: string): string {
     .replace(/^-+|-+$/g, '');
 }
 
+function resolveDocLink(currentSlug: string, href?: string): string | null {
+  if (!href || /^(https?:|mailto:|#)/i.test(href)) return null;
+  const clean = href.split('#')[0].split('?')[0];
+  if (!clean.endsWith('.md')) return null;
+
+  const baseParts = currentSlug.split('/').slice(0, -1);
+  for (const part of clean.replace(/\.md$/i, '').split('/')) {
+    if (!part || part === '.') continue;
+    if (part === '..') baseParts.pop();
+    else baseParts.push(part);
+  }
+  return baseParts.join('/');
+}
+
 function CodeBlock({ language, code }: { language: string; code: string }) {
+  const { t } = useI18n();
   const [copied, setCopied] = useState(false);
 
   const handleCopy = async () => {
@@ -46,7 +62,7 @@ function CodeBlock({ language, code }: { language: string; code: string }) {
           }}
         >
           {copied ? <Check size={13} /> : <Copy size={13} />}
-          {copied ? 'Copiado' : 'Copiar'}
+          {copied ? t.copied : t.copy}
         </button>
       </div>
       <pre>
@@ -60,40 +76,56 @@ interface MarkdownViewerProps {
   doc: DocumentResponse;
   isAdminMode: boolean;
   onQuickVisibilityChange: (toVisibility: VisibilityLevel) => void;
+  onNavigateSlug?: (slug: string) => void;
 }
 
-const VIS_LABELS: Record<VisibilityLevel, string> = {
-  public: 'Público',
-  internal: 'Interno',
-  admin_only: 'Admin',
-};
+export function MarkdownViewer({
+  doc,
+  isAdminMode,
+  onQuickVisibilityChange,
+  onNavigateSlug,
+}: MarkdownViewerProps) {
+  const { t } = useI18n();
 
-export function MarkdownViewer({ doc, isAdminMode, onQuickVisibilityChange }: MarkdownViewerProps) {
+  const visLabels: Record<VisibilityLevel, string> = {
+    public: t.visPublic,
+    internal: t.visInternal,
+    admin_only: t.visAdminShort,
+  };
+
   return (
     <div className="content-with-toc">
       <article className="markdown-body">
         <div className="doc-meta-bar">
           <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
-            <span><strong>Responsável:</strong> {doc.owner}</span>
+            <span>
+              <strong>{t.metaOwner}</strong> {doc.owner}
+            </span>
             <span>·</span>
-            <span><strong>Status:</strong> {doc.status}</span>
+            <span>
+              <strong>{t.metaStatus}</strong> {doc.status}
+            </span>
             <span>·</span>
-            <span><strong>Validado:</strong> {doc.lastValidatedUtc}</span>
+            <span>
+              <strong>{t.metaValidated}</strong> {doc.lastValidatedUtc}
+            </span>
             {isAdminMode && doc.visibility && (
               <span className={`badge badge-${doc.visibility}`}>
-                <Lock size={10} /> {VIS_LABELS[doc.visibility]}
+                <Lock size={10} /> {visLabels[doc.visibility]}
               </span>
             )}
             {isAdminMode && doc.sensitiveOps && (
               <span className="badge badge-sensitive">
-                <ShieldAlert size={10} /> Ops Sensível
+                <ShieldAlert size={10} /> {t.sensitiveOps}
               </span>
             )}
           </div>
 
           {isAdminMode && doc.visibility && (
             <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-              <label htmlFor="inline-vis" style={{ fontSize: 12, fontWeight: 600 }}>Visibilidade:</label>
+              <label htmlFor="inline-vis" style={{ fontSize: 12, fontWeight: 600 }}>
+                {t.inlineVisibility}
+              </label>
               <select
                 id="inline-vis"
                 className="select"
@@ -101,9 +133,9 @@ export function MarkdownViewer({ doc, isAdminMode, onQuickVisibilityChange }: Ma
                 value={doc.visibility}
                 onChange={(e) => onQuickVisibilityChange(e.target.value as VisibilityLevel)}
               >
-                <option value="public">Público</option>
-                <option value="internal">Interno (Integrantes)</option>
-                <option value="admin_only">Somente Admin</option>
+                <option value="public">{t.visPublic}</option>
+                <option value="internal">{t.visInternalFull}</option>
+                <option value="admin_only">{t.visAdminOnly}</option>
               </select>
             </div>
           )}
@@ -126,9 +158,7 @@ export function MarkdownViewer({ doc, isAdminMode, onQuickVisibilityChange }: Ma
           >
             <div>
               <strong style={{ display: 'block' }}>{doc.title}</strong>
-              <span style={{ fontSize: 13, color: 'var(--muted)' }}>
-                Documento servido pelo servidor com verificação de permissão em tempo real.
-              </span>
+              <span style={{ fontSize: 13, color: 'var(--muted)' }}>{t.pdfSubtitle}</span>
             </div>
             <div style={{ display: 'flex', gap: 8 }}>
               <a
@@ -138,14 +168,14 @@ export function MarkdownViewer({ doc, isAdminMode, onQuickVisibilityChange }: Ma
                 className="icon-btn"
                 style={{ textDecoration: 'none' }}
               >
-                <ExternalLink size={15} /> Abrir PDF
+                <ExternalLink size={15} /> {t.pdfOpen}
               </a>
               <a
                 href="/api/docs/asset?id=plano-geral-pdf&download=1"
                 className="icon-btn btn-accent"
                 style={{ textDecoration: 'none' }}
               >
-                <Download size={15} /> Baixar PDF
+                <Download size={15} /> {t.pdfDownload}
               </a>
             </div>
           </div>
@@ -161,6 +191,27 @@ export function MarkdownViewer({ doc, isAdminMode, onQuickVisibilityChange }: Ma
             h3: ({ children }) => {
               const id = slugify(String(children));
               return <h3 id={id}>{children}</h3>;
+            },
+            a: ({ href, children }) => {
+              const targetSlug = resolveDocLink(doc.slug, href);
+              if (targetSlug && onNavigateSlug) {
+                return (
+                  <a
+                    href={`/doc/${targetSlug}`}
+                    onClick={(e) => {
+                      e.preventDefault();
+                      onNavigateSlug(targetSlug);
+                    }}
+                  >
+                    {children}
+                  </a>
+                );
+              }
+              return (
+                <a href={href} target={href?.startsWith('http') ? '_blank' : undefined} rel={href?.startsWith('http') ? 'noopener noreferrer' : undefined}>
+                  {children}
+                </a>
+              );
             },
             table: ({ children }) => (
               <div className="table-scroll">
@@ -184,8 +235,8 @@ export function MarkdownViewer({ doc, isAdminMode, onQuickVisibilityChange }: Ma
       </article>
 
       {doc.headings.length > 0 && (
-        <aside className="toc-panel" aria-label="Nesta página">
-          <h4>Nesta página</h4>
+        <aside className="toc-panel" aria-label={t.onThisPage}>
+          <h4>{t.onThisPage}</h4>
           {doc.headings.map((h) => (
             <a key={h.id} href={`#${h.id}`} className={h.level === 3 ? 'lvl-3' : undefined}>
               {h.text}
